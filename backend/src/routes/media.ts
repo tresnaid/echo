@@ -4,7 +4,7 @@ import Database from 'better-sqlite3';
 import { z } from 'zod';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { processUploadedFile, getUploadsDir } from '../services/mediaService.js';
+import { processUploadedFile, getUploadsDir, deleteLocalMediaFiles } from '../services/mediaService.js';
 
 const storage = multer.diskStorage({
   destination: (_req, _file, cb) => {
@@ -117,6 +117,24 @@ export function createPromptMediaRouter(db: Database.Database): Router {
     )
   `);
 
+  const getMediaById = db.prepare(`
+    SELECT id, prompt_id, media_type, url, thumbnail_url, medium_url,
+           file_path, file_name, file_size, mime_type, width, height,
+           aspect_ratio, caption, created_at
+    FROM prompt_media
+    WHERE id = ?
+  `);
+
+  const getMediaForDelete = db.prepare(`
+    SELECT id, url, thumbnail_url, medium_url, file_path
+    FROM prompt_media
+    WHERE id = ? AND prompt_id = ?
+  `);
+
+  const countMediaByUrl = db.prepare(`
+    SELECT COUNT(*) as count FROM prompt_media WHERE url = ?
+  `);
+
   const deleteMedia = db.prepare(`
     DELETE FROM prompt_media WHERE id = ? AND prompt_id = ?
   `);
@@ -172,7 +190,7 @@ export function createPromptMediaRouter(db: Database.Database): Router {
       created_at: now,
     });
 
-    const newMedia = db.prepare('SELECT * FROM prompt_media WHERE id = ?').get(result.lastInsertRowid);
+    const newMedia = getMediaById.get(result.lastInsertRowid);
     return res.status(201).json(newMedia);
   });
 
@@ -184,9 +202,26 @@ export function createPromptMediaRouter(db: Database.Database): Router {
       return res.status(400).json({ error: 'Invalid prompt or media ID' });
     }
 
+    const existing = getMediaForDelete.get(mediaId, promptId) as {
+      id: number;
+      url: string;
+      thumbnail_url: string | null;
+      medium_url: string | null;
+      file_path: string | null;
+    } | undefined;
+
+    if (!existing) {
+      return res.status(404).json({ error: 'Media attachment not found' });
+    }
+
     const result = deleteMedia.run(mediaId, promptId);
     if (result.changes === 0) {
       return res.status(404).json({ error: 'Media attachment not found' });
+    }
+
+    const refRow = countMediaByUrl.get(existing.url) as { count: number };
+    if (refRow.count === 0) {
+      void deleteLocalMediaFiles(existing);
     }
 
     return res.status(204).send();

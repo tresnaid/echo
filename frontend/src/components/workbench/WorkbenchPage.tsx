@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Category, Collection, Prompt } from '../../types';
 import { getMediaUrl } from '../../api/config';
 import { EchoHeader } from '../layout/EchoHeader';
@@ -9,7 +9,6 @@ interface WorkbenchPageProps {
   prompts: Prompt[];
   categories: Category[];
   collections: Collection[];
-  availableTags: string[];
   health: HealthStatus | null;
   loading: boolean;
   onOpenCreatePrompt: () => void;
@@ -18,12 +17,28 @@ interface WorkbenchPageProps {
   onOpenLanding: () => void;
 }
 
-export function WorkbenchPage({ prompts, collections, health, loading, onOpenCreatePrompt, onOpenEditPrompt, onOpenLibrary, onOpenLanding }: WorkbenchPageProps) {
+const FALLBACK_CATEGORIES: Category[] = [
+  { id: 'text', name: 'Text' },
+  { id: 'code', name: 'Code' },
+  { id: 'image', name: 'Image' },
+  { id: 'video', name: 'Video' },
+];
+
+export function WorkbenchPage({ prompts, categories, collections, health, loading, onOpenCreatePrompt, onOpenEditPrompt, onOpenLibrary, onOpenLanding }: WorkbenchPageProps) {
   const [type, setType] = useState('all');
   const [collection, setCollection] = useState('all');
   const [search, setSearch] = useState('');
   const [activeId, setActiveId] = useState<number | null>(null);
   const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
+  const categoryOptions = categories.length ? categories : FALLBACK_CATEGORIES;
 
   const filtered = useMemo(() => prompts.filter((prompt) => {
     if (type !== 'all' && prompt.category_id !== type) return false;
@@ -49,9 +64,14 @@ export function WorkbenchPage({ prompts, collections, health, loading, onOpenCre
   };
   const copy = async () => {
     if (!active) return;
-    await navigator.clipboard.writeText(active.prompt_text);
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 1600);
+    try {
+      await navigator.clipboard.writeText(active.prompt_text);
+      setCopied(true);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => setCopied(false), 1600);
+    } catch (err) {
+      console.error('Failed to copy prompt:', err);
+    }
   };
 
   return (
@@ -64,7 +84,8 @@ export function WorkbenchPage({ prompts, collections, health, loading, onOpenCre
         <div className="echo-workbench-filters">
           <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search prompts" aria-label="Search prompts" />
           <select value={type} onChange={(event) => setType(event.target.value)} aria-label="Prompt type">
-            <option value="all">All types</option><option value="text">Text</option><option value="code">Code</option><option value="image">Image</option><option value="video">Video</option>
+            <option value="all">All types</option>
+            {categoryOptions.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select>
           <select value={collection} onChange={(event) => setCollection(event.target.value)} aria-label="Collection">
             <option value="all">All collections</option><option value="uncollected">Uncollected</option>

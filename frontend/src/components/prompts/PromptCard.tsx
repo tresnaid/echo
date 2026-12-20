@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { Prompt } from '../../types';
 import { getMediaUrl } from '../../api/config';
 
@@ -8,16 +8,28 @@ interface PromptCardProps {
   onOpenDetails?: (prompt: Prompt) => void;
 }
 
-export function PromptCard({ prompt, onTagClick, onOpenDetails }: PromptCardProps) {
+export const PromptCard = memo(function PromptCard({ prompt, onTagClick, onOpenDetails }: PromptCardProps) {
   const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
   const media = prompt.media?.[0];
   const type = (prompt.category_id || 'text').toUpperCase();
 
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
   const copy = async (event: React.MouseEvent) => {
     event.stopPropagation();
-    await navigator.clipboard.writeText(prompt.prompt_text);
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 1600);
+    try {
+      await navigator.clipboard.writeText(prompt.prompt_text);
+      setCopied(true);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => setCopied(false), 1600);
+    } catch (err) {
+      console.error('Failed to copy prompt:', err);
+    }
   };
 
   return (
@@ -80,4 +92,4 @@ export function PromptCard({ prompt, onTagClick, onOpenDetails }: PromptCardProp
       )}
     </article>
   );
-}
+});

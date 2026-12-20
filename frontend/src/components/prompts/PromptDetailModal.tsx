@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Prompt } from '../../types';
 import { getMediaUrl } from '../../api/config';
+
+const dateFormatter = new Intl.DateTimeFormat('en', { dateStyle: 'medium' });
 
 interface PromptDetailModalProps {
   prompt: Prompt | null;
@@ -14,6 +16,19 @@ interface PromptDetailModalProps {
 export function PromptDetailModal({ prompt, isOpen, onClose, onEdit, onDelete, onTagClick }: PromptDetailModalProps) {
   const [mediaIndex, setMediaIndex] = useState(0);
   const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    setMediaIndex(0);
+    setCopied(false);
+  }, [prompt?.id]);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
   useEffect(() => {
     if (!isOpen) return;
     const close = (event: KeyboardEvent) => event.key === 'Escape' && onClose();
@@ -26,9 +41,14 @@ export function PromptDetailModal({ prompt, isOpen, onClose, onEdit, onDelete, o
   const media = prompt.media || [];
   const activeMedia = media[mediaIndex] || media[0];
   const copy = async () => {
-    await navigator.clipboard.writeText(prompt.prompt_text);
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 1600);
+    try {
+      await navigator.clipboard.writeText(prompt.prompt_text);
+      setCopied(true);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => setCopied(false), 1600);
+    } catch (err) {
+      console.error('Failed to copy prompt:', err);
+    }
   };
 
   return (
@@ -41,7 +61,7 @@ export function PromptDetailModal({ prompt, isOpen, onClose, onEdit, onDelete, o
         <h2 id="echo-detail-title">{prompt.title}</h2>
         <div className="echo-detail-metadata">
           <span>{prompt.collection_name || 'Uncollected'}</span>
-          <span>Created {new Intl.DateTimeFormat('en', { dateStyle: 'medium' }).format(new Date(prompt.created_at))}</span>
+          <span>Created {dateFormatter.format(new Date(prompt.created_at))}</span>
           {!!media.length && <span>{media.length} media {media.length === 1 ? 'file' : 'files'}</span>}
         </div>
 

@@ -83,6 +83,11 @@ export function initSchema(db: Database.Database): void {
     CREATE INDEX IF NOT EXISTS idx_prompts_collection_id ON prompts(collection_id);
     CREATE INDEX IF NOT EXISTS idx_prompts_category_id ON prompts(category_id);
     CREATE INDEX IF NOT EXISTS idx_prompts_created_at ON prompts(created_at);
+    CREATE INDEX IF NOT EXISTS idx_prompts_active_created_at ON prompts(created_at DESC, id DESC) WHERE deleted_at IS NULL;
+    CREATE INDEX IF NOT EXISTS idx_prompts_active_collection ON prompts(collection_id, created_at DESC, id DESC) WHERE deleted_at IS NULL;
+    CREATE INDEX IF NOT EXISTS idx_prompts_active_category ON prompts(category_id, created_at DESC, id DESC) WHERE deleted_at IS NULL;
+    CREATE INDEX IF NOT EXISTS idx_prompt_tags_tag_id ON prompt_tags(tag_id);
+    CREATE INDEX IF NOT EXISTS idx_tags_name_nocase ON tags(name COLLATE NOCASE);
     CREATE INDEX IF NOT EXISTS idx_prompt_media_prompt_id ON prompt_media(prompt_id);
   `);
 

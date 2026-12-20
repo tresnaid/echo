@@ -52,9 +52,10 @@ export function createApp(dbInstance?: Database.Database) {
   }));
 
   // Health check endpoint
+  const healthCheckStmt = db.prepare('SELECT 1 as healthy');
   app.get('/api/health', (_req, res) => {
     try {
-      const result = db.prepare('SELECT 1 as healthy').get() as { healthy: number };
+      const result = healthCheckStmt.get() as { healthy: number };
       res.json({
         status: 'ok',
         database: result.healthy === 1 ? 'connected' : 'unhealthy',
@@ -81,15 +82,11 @@ export function createApp(dbInstance?: Database.Database) {
 
   // Serve static assets if dist exists (monolithic / same-server mode)
   const distPath = path.resolve(process.cwd(), 'dist');
-  if (fs.existsSync(distPath) && fs.existsSync(path.join(distPath, 'index.html'))) {
+  const indexPath = path.join(distPath, 'index.html');
+  if (fs.existsSync(distPath) && fs.existsSync(indexPath)) {
     app.use(express.static(distPath));
     app.get('*', (_req, res) => {
-      const indexPath = path.join(distPath, 'index.html');
-      if (fs.existsSync(indexPath)) {
-        res.sendFile(indexPath);
-      } else {
-        res.status(404).json({ error: 'Not Found' });
-      }
+      res.sendFile(indexPath);
     });
   } else {
     // Split-server mode: any unhandled non-API route returns JSON 404
@@ -97,6 +94,12 @@ export function createApp(dbInstance?: Database.Database) {
       res.status(404).json({ error: 'Not Found' });
     });
   }
+
+  // Centralized JSON error handler for unhandled route/middleware errors
+  app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+    const message = err instanceof Error ? err.message : 'Internal Server Error';
+    res.status(500).json({ error: message });
+  });
 
   return { app, db };
 }

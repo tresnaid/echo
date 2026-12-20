@@ -9,7 +9,6 @@ interface FilterBarProps {
   onTagChange: (value: string) => void;
   categories: Category[];
   availableTags: string[];
-  totalResults: number;
 }
 
 export function FilterBar({ search, onSearchChange, selectedCategory, onCategoryChange, selectedTag, onTagChange, categories, availableTags }: FilterBarProps) {

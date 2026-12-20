@@ -18,36 +18,90 @@ function parseId(param: string | string[] | undefined): number {
 export function createCollectionsRouter(db: Database.Database): Router {
   const router = Router();
 
+  const listCollectionsStmt = db.prepare(`
+    SELECT 
+      c.id,
+      c.name,
+      c.created_at,
+      c.updated_at,
+      COUNT(p.id) as prompt_count
+    FROM collections c
+    LEFT JOIN prompts p ON p.collection_id = c.id AND p.deleted_at IS NULL
+    GROUP BY c.id
+    ORDER BY c.name COLLATE NOCASE ASC
+  `);
+
+  const globalCountsStmt = db.prepare(`
+    SELECT
+      COUNT(*) as total,
+      SUM(CASE WHEN collection_id IS NULL THEN 1 ELSE 0 END) as uncollected
+    FROM prompts
+    WHERE deleted_at IS NULL
+  `);
+
+  const getCollectionByIdStmt = db.prepare(`
+    SELECT 
+      c.id,
+      c.name,
+      c.created_at,
+      c.updated_at,
+      COUNT(p.id) as prompt_count
+    FROM collections c
+    LEFT JOIN prompts p ON p.collection_id = c.id AND p.deleted_at IS NULL
+    WHERE c.id = ?
+    GROUP BY c.id
+  `);
+
+  const insertCollectionStmt = db.prepare(`
+    INSERT INTO collections (name, created_at, updated_at)
+    VALUES (?, ?, ?)
+  `);
+
+  const getCreatedCollectionStmt = db.prepare(`
+    SELECT id, name, created_at, updated_at, 0 as prompt_count
+    FROM collections WHERE id = ?
+  `);
+
+  const checkCollectionExistsStmt = db.prepare('SELECT id FROM collections WHERE id = ?');
+  const getCollectionForDeleteStmt = db.prepare('SELECT id, name FROM collections WHERE id = ?');
+
+  const updateCollectionStmt = db.prepare(`
+    UPDATE collections
+    SET name = ?, updated_at = ?
+    WHERE id = ?
+  `);
+
+  const uncollectPromptsStmt = db.prepare(`
+    UPDATE prompts
+    SET collection_id = NULL, updated_at = ?
+    WHERE collection_id = ?
+  `);
+
+  const deleteCollectionStmt = db.prepare('DELETE FROM collections WHERE id = ?');
+
+  const deleteTx = db.transaction((colId: number) => {
+    uncollectPromptsStmt.run(new Date().toISOString(), colId);
+    deleteCollectionStmt.run(colId);
+  });
+
   // GET /api/collections - List all collections with active prompt counts
   router.get('/', (_req: Request, res: Response) => {
     try {
-      const collections = db.prepare(`
-        SELECT 
-          c.id,
-          c.name,
-          c.created_at,
-          c.updated_at,
-          COUNT(p.id) as prompt_count
-        FROM collections c
-        LEFT JOIN prompts p ON p.collection_id = c.id AND p.deleted_at IS NULL
-        GROUP BY c.id
-        ORDER BY c.name COLLATE NOCASE ASC
-      `).all() as { id: number; name: string; created_at: string; updated_at: string; prompt_count: number }[];
+      const collections = listCollectionsStmt.all() as {
+        id: number;
+        name: string;
+        created_at: string;
+        updated_at: string;
+        prompt_count: number;
+      }[];
 
-      // Global counts for "All Prompts" and "Uncollected"
-      const totalCountRow = db.prepare(`
-        SELECT COUNT(*) as total FROM prompts WHERE deleted_at IS NULL
-      `).get() as { total: number };
-
-      const uncollectedCountRow = db.prepare(`
-        SELECT COUNT(*) as uncollected FROM prompts WHERE collection_id IS NULL AND deleted_at IS NULL
-      `).get() as { uncollected: number };
+      const countsRow = globalCountsStmt.get() as { total: number; uncollected: number | null };
 
       res.json({
         collections,
         counts: {
-          all: totalCountRow.total,
-          uncollected: uncollectedCountRow.uncollected,
+          all: countsRow.total,
+          uncollected: countsRow.uncollected ?? 0,
         },
       });
     } catch (err: unknown) {
@@ -65,18 +119,7 @@ export function createCollectionsRouter(db: Database.Database): Router {
         return;
       }
 
-      const collection = db.prepare(`
-        SELECT 
-          c.id,
-          c.name,
-          c.created_at,
-          c.updated_at,
-          COUNT(p.id) as prompt_count
-        FROM collections c
-        LEFT JOIN prompts p ON p.collection_id = c.id AND p.deleted_at IS NULL
-        WHERE c.id = ?
-        GROUP BY c.id
-      `).get(id);
+      const collection = getCollectionByIdStmt.get(id);
 
       if (!collection) {
         res.status(404).json({ error: 'Collection not found' });
@@ -102,16 +145,8 @@ export function createCollectionsRouter(db: Database.Database): Router {
       const { name } = parseResult.data;
       const now = new Date().toISOString();
 
-      const insert = db.prepare(`
-        INSERT INTO collections (name, created_at, updated_at)
-        VALUES (?, ?, ?)
-      `);
-      const info = insert.run(name, now, now);
-
-      const created = db.prepare(`
-        SELECT id, name, created_at, updated_at, 0 as prompt_count
-        FROM collections WHERE id = ?
-      `).get(info.lastInsertRowid);
+      const info = insertCollectionStmt.run(name, now, now);
+      const created = getCreatedCollectionStmt.get(info.lastInsertRowid);
 
       res.status(201).json(created);
     } catch (err: unknown) {
@@ -138,30 +173,14 @@ export function createCollectionsRouter(db: Database.Database): Router {
       const { name } = parseResult.data;
       const now = new Date().toISOString();
 
-      const existing = db.prepare('SELECT id FROM collections WHERE id = ?').get(id);
+      const existing = checkCollectionExistsStmt.get(id);
       if (!existing) {
         res.status(404).json({ error: 'Collection not found' });
         return;
       }
 
-      db.prepare(`
-        UPDATE collections
-        SET name = ?, updated_at = ?
-        WHERE id = ?
-      `).run(name, now, id);
-
-      const updated = db.prepare(`
-        SELECT 
-          c.id,
-          c.name,
-          c.created_at,
-          c.updated_at,
-          COUNT(p.id) as prompt_count
-        FROM collections c
-        LEFT JOIN prompts p ON p.collection_id = c.id AND p.deleted_at IS NULL
-        WHERE c.id = ?
-        GROUP BY c.id
-      `).get(id);
+      updateCollectionStmt.run(name, now, id);
+      const updated = getCollectionByIdStmt.get(id);
 
       res.json(updated);
     } catch (err: unknown) {
@@ -179,24 +198,11 @@ export function createCollectionsRouter(db: Database.Database): Router {
         return;
       }
 
-      const existing = db.prepare('SELECT id, name FROM collections WHERE id = ?').get(id) as { id: number; name: string } | undefined;
+      const existing = getCollectionForDeleteStmt.get(id) as { id: number; name: string } | undefined;
       if (!existing) {
         res.status(404).json({ error: 'Collection not found' });
         return;
       }
-
-      // Execute uncollect cascade in a single transaction
-      const deleteTx = db.transaction((colId: number) => {
-        // Uncollect prompts (set collection_id to null)
-        db.prepare(`
-          UPDATE prompts
-          SET collection_id = NULL, updated_at = ?
-          WHERE collection_id = ?
-        `).run(new Date().toISOString(), colId);
-
-        // Delete the collection record
-        db.prepare('DELETE FROM collections WHERE id = ?').run(colId);
-      });
 
       deleteTx(id);
 

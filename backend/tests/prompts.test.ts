@@ -186,4 +186,54 @@ describe('Prompt CRUD & Soft-Deletion API', () => {
     expect(getRes.body.category_name).toBe('Text');
     expect(getRes.body.tags).toEqual(['agile', 'standup']);
   });
+
+  it('preserves and returns persisted tags when PUT omits tags and deduplicates tags on POST', async () => {
+    const created = await request(app).post('/api/prompts').send({
+      title: 'Tag Persistence Test',
+      prompt_text: 'Keep tags intact',
+      tags: ['alpha', 'beta', 'alpha'],
+    });
+    expect(created.status).toBe(201);
+    expect(created.body.tags).toEqual(['alpha', 'beta']);
+
+    const updated = await request(app).put(`/api/prompts/${created.body.id}`).send({
+      title: 'Tag Persistence Test Updated',
+      prompt_text: 'Keep tags intact v2',
+    });
+    expect(updated.status).toBe(200);
+    expect(updated.body.tags).toEqual(['alpha', 'beta']);
+  });
+
+  it('preserves existing media row IDs when updating a prompt with unchanged media', async () => {
+    const created = await request(app).post('/api/prompts').send({
+      title: 'Media Retention Test',
+      prompt_text: 'Prompt with media',
+      media: [
+        {
+          media_type: 'image',
+          url: 'https://example.com/retained.png',
+          caption: 'Original caption',
+        },
+      ],
+    });
+    expect(created.status).toBe(201);
+    const originalMediaId = created.body.media[0].id;
+
+    const updated = await request(app).put(`/api/prompts/${created.body.id}`).send({
+      title: 'Media Retention Test Updated',
+      prompt_text: 'Prompt with media v2',
+      media: [
+        {
+          id: originalMediaId,
+          media_type: 'image',
+          url: 'https://example.com/retained.png',
+          caption: 'Updated caption',
+        },
+      ],
+    });
+    expect(updated.status).toBe(200);
+    expect(updated.body.media).toHaveLength(1);
+    expect(updated.body.media[0].id).toBe(originalMediaId);
+    expect(updated.body.media[0].caption).toBe('Updated caption');
+  });
 });

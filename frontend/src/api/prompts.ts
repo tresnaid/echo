@@ -39,7 +39,7 @@ export interface PromptQueryParams {
   search?: string;
 }
 
-export async function fetchPrompts(params?: PromptQueryParams): Promise<Prompt[]> {
+export async function fetchPrompts(params?: PromptQueryParams, signal?: AbortSignal): Promise<Prompt[]> {
   const query = new URLSearchParams();
   if (params?.collection_id !== undefined) {
     query.set('collection_id', String(params.collection_id));
@@ -55,19 +55,10 @@ export async function fetchPrompts(params?: PromptQueryParams): Promise<Prompt[]
   }
 
   const qs = query.toString();
-  const res = await fetch(getApiUrl(`/api/prompts${qs ? `?${qs}` : ''}`));
+  const res = await fetch(getApiUrl(`/api/prompts${qs ? `?${qs}` : ''}`), { signal });
   if (!res.ok) {
     const errorData = await res.json().catch(() => ({}));
     throw new Error(errorData.error || 'Failed to fetch prompts');
-  }
-  return res.json();
-}
-
-export async function fetchPrompt(id: number): Promise<Prompt> {
-  const res = await fetch(getApiUrl(`/api/prompts/${id}`));
-  if (!res.ok) {
-    const errorData = await res.json().catch(() => ({}));
-    throw new Error(errorData.error || 'Failed to fetch prompt');
   }
   return res.json();
 }

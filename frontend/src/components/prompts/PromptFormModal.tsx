@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { Category, Collection, Prompt, PromptMedia } from '../../types';
-import { createPrompt, fetchCategories, updatePrompt, uploadMediaFiles } from '../../api/prompts';
+import { createPrompt, updatePrompt, uploadMediaFiles } from '../../api/prompts';
 import { getMediaUrl } from '../../api/config';
 import { CreateCollectionModal } from '../collections/CreateCollectionModal';
 
 interface PromptFormModalProps {
   prompt?: Prompt | null;
   collections: Collection[];
+  categories: Category[];
   defaultCollectionId?: number | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -14,7 +15,7 @@ interface PromptFormModalProps {
   onCollectionCreated?: (collection: Collection) => void;
 }
 
-export function PromptFormModal({ prompt, collections, defaultCollectionId, open, onOpenChange, onSaved, onCollectionCreated }: PromptFormModalProps) {
+export function PromptFormModal({ prompt, collections, categories, defaultCollectionId, open, onOpenChange, onSaved, onCollectionCreated }: PromptFormModalProps) {
   const [title, setTitle] = useState('');
   const [promptText, setPromptText] = useState('');
   const [description, setDescription] = useState('');
@@ -24,7 +25,6 @@ export function PromptFormModal({ prompt, collections, defaultCollectionId, open
   const [tags, setTags] = useState<string[]>([]);
   const [tagInput, setTagInput] = useState('');
   const [media, setMedia] = useState<PromptMedia[]>([]);
-  const [categories, setCategories] = useState<Category[]>([]);
   const [showLink, setShowLink] = useState(false);
   const [linkUrl, setLinkUrl] = useState('');
   const [linkCaption, setLinkCaption] = useState('');
@@ -34,17 +34,35 @@ export function PromptFormModal({ prompt, collections, defaultCollectionId, open
   const [uploading, setUploading] = useState(false);
   const [errors, setErrors] = useState<{ title?: string; prompt?: string; general?: string }>({});
   const fileRef = useRef<HTMLInputElement>(null);
+  const onOpenChangeRef = useRef(onOpenChange);
+  onOpenChangeRef.current = onOpenChange;
 
-  useEffect(() => { fetchCategories().then(setCategories).catch(() => setCategories([])); }, []);
   useEffect(() => {
     if (!open) return;
-    setTitle(prompt?.title || ''); setPromptText(prompt?.prompt_text || ''); setDescription(prompt?.description || ''); setUsage(prompt?.usage_description || '');
+    setTitle(prompt?.title || '');
+    setPromptText(prompt?.prompt_text || '');
+    setDescription(prompt?.description || '');
+    setUsage(prompt?.usage_description || '');
     setCollectionId(prompt?.collection_id ? String(prompt.collection_id) : defaultCollectionId ? String(defaultCollectionId) : '');
-    setCategoryId(prompt?.category_id || ''); setTags(prompt?.tags || []); setMedia(prompt?.media || []); setErrors({}); setShowLink(false);
-    const escape = (event: KeyboardEvent) => event.key === 'Escape' && onOpenChange(false);
-    document.addEventListener('keydown', escape); document.body.classList.add('echo-modal-open');
-    return () => { document.removeEventListener('keydown', escape); document.body.classList.remove('echo-modal-open'); };
-  }, [open, prompt, defaultCollectionId, onOpenChange]);
+    setCategoryId(prompt?.category_id || '');
+    setTags(prompt?.tags || []);
+    setMedia(prompt?.media || []);
+    setErrors({});
+    setShowLink(false);
+  }, [open, prompt, defaultCollectionId]);
+
+  useEffect(() => {
+    if (!open) return;
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onOpenChangeRef.current(false);
+    };
+    document.addEventListener('keydown', escape);
+    document.body.classList.add('echo-modal-open');
+    return () => {
+      document.removeEventListener('keydown', escape);
+      document.body.classList.remove('echo-modal-open');
+    };
+  }, [open]);
   if (!open) return null;
 
   const addTag = () => {
